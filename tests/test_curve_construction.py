@@ -139,4 +139,20 @@ def test_multi_tenor_endpoint_holdout_without_optional_quotes():
     result = run_multi_tenor_holdouts(frame, config, ["linear_zero"])
     endpoint = result[result["Holdout_Set"] == "4Y+5Y"]
     assert endpoint["Status"].tolist() == ["SUCCESS", "SUCCESS"]
-    assert endpoint["Evaluation_Type"].tolist() == ["ENDPOINT", "ENDPOINT"]
+    assert endpoint["Evaluation_Type"].tolist() == ["ENDPOINT_EXTRAPOLATION"] * 2
+
+
+@pytest.mark.parametrize(("key", "value"), [
+    ("overnight_index", "OTHER"), ("averaging_method", "SIMPLE"),
+])
+def test_curve_helpers_and_standalone_swap_reject_unsupported_conventions(key, value):
+    import QuantLib as ql
+
+    from irs_project.curves.market_instruments import build_ois_helpers, make_ois_swap
+
+    config = load_curve_config()
+    config["curve"][key] = value
+    with pytest.raises(ValueError, match="Only"):
+        build_ois_helpers(QUOTES, config)
+    with pytest.raises(ValueError, match="Only"):
+        make_ois_swap("1Y", 0.05, ql.YieldTermStructureHandle(), config)

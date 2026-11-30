@@ -420,52 +420,5 @@ def summarize_models(df, sample_name):
     return pd.DataFrame(results)
 
 
-def make_common_sample(df):
-    """Retain dates valid for all three models."""
-    df = df.copy()
-
-    valid = df[df["Valid"]]
-
-    counts = valid.groupby(
-        ["Date", "Confidence_Level"]
-    )["Model"].nunique()
-
-    common_keys = counts[
-        counts == len(MODELS)
-    ].index
-
-    selected = df.set_index(
-        ["Date", "Confidence_Level"]
-    ).index.isin(common_keys)
-
-    return df.loc[selected].copy()
-
-
-def compare_models(results):
-    """Create a presentation-friendly comparison table."""
-    columns = [
-        "Model",
-        "Confidence_Level",
-        "Observations",
-        "Exceptions",
-        "Exception_Rate",
-        "Expected_Rate",
-        "p_UC",
-        "p_IND",
-        "p_CC",
-        "ES_Ratio",
-        "ES_Moment_Mean",
-        "VaR_Pinball_Score",
-    ]
-
-    available = results[
-        results["Sample"] == "COMMON"
-    ].copy()
-
-    return available[columns].sort_values(
-        ["Confidence_Level", "VaR_Pinball_Score"]
-    )
-
-
 if __name__ == "__main__":
     raise SystemExit("Run scripts/run_backtesting.py to generate the official backtesting outputs.")

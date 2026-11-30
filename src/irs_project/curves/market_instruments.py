@@ -27,21 +27,25 @@ def make_sofr_index(curve_handle: ql.YieldTermStructureHandle | None = None) -> 
     return ql.Sofr(curve_handle or ql.YieldTermStructureHandle())
 
 
+def _validate_sofr_conventions(curve_config: dict[str, Any]) -> None:
+    if curve_config["overnight_index"] != "SOFR":
+        raise ValueError("Only the SOFR overnight index is supported")
+    if curve_config["averaging_method"] != "COMPOUNDED":
+        raise ValueError("Only compounded OIS averaging is supported")
+
+
 def build_ois_helpers(
     market_quotes: dict[str, float],
     config: dict[str, Any],
 ) -> OISInstrumentSet:
     curve_config = config["curve"]
+    _validate_sofr_conventions(curve_config)
     calendar = calendar_from_name(curve_config["calendar"])
     payment_calendar = calendar_from_name(curve_config["calendar"])
     payment_convention = business_day_convention_from_name(curve_config["payment_convention"])
     convention = business_day_convention_from_name(curve_config["business_day_convention"])
     payment_frequency = frequency_from_name(curve_config["fixed_leg_frequency"])
     fixed_day_count = day_count_from_name(curve_config["fixed_leg_day_count"])
-    if curve_config["overnight_index"] != "SOFR":
-        raise ValueError("Only the SOFR overnight index is supported")
-    if curve_config["averaging_method"] != "COMPOUNDED":
-        raise ValueError("Only compounded OIS averaging is supported")
     index = make_sofr_index()
     ordered_tenors = [tenor for tenor in config["tenors"] if tenor in market_quotes]
     helpers: list[ql.OISRateHelper] = []
@@ -79,6 +83,7 @@ def make_ois_swap(
     nominal: float = 1.0,
 ) -> ql.OvernightIndexedSwap:
     curve_config = config["curve"]
+    _validate_sofr_conventions(curve_config)
     calendar = calendar_from_name(curve_config["calendar"])
     convention = business_day_convention_from_name(curve_config["business_day_convention"])
     payment_convention = business_day_convention_from_name(curve_config["payment_convention"])

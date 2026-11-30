@@ -59,7 +59,7 @@
     "src/irs_project/pricing/scenario_repricing.py": "4630132cf4108a513306098ac9933aaa01f0ad14e20e361c7f6c222d976e9b6d",
     "src/irs_project/curves/export.py": "32d410eacdf712f9a10eadbecc50d1074ee1933ad071ff072a9f18d7b4ca6a35",
     "src/irs_project/curves/bootstrap.py": "a9546886154669367550cc4ce808bc91d979830095153ba7bccb146ae42cf80a",
-    "src/irs_project/curves/market_instruments.py": "b867df1a5e5c7a6f8ec829418d521ca232f5a5824c6f9512d324bff68a1bcd8f",
+    "src/irs_project/curves/market_instruments.py": "389b2824efe282964760146a356c28b8b66ee71b50e1840c8449a97e2ab55560",
     "src/irs_project/pricing/fixed_leg.py": "4f526673cd291627bcc5fad0ca288eab0192d688dc2fc49ca005f3a31da9504c"
   }
 }

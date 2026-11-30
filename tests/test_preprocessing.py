@@ -78,3 +78,30 @@ def test_declared_percent_converts_very_low_and_negative_rates():
     converted, flag = infer_rate_decimal(pd.Series([-0.01, 0.05, 0.09]), "percent")
     assert converted.tolist() == pytest.approx([-0.0001, 0.0005, 0.0009])
     assert flag is None
+
+
+def test_output_validation_respects_each_tickers_rate_unit(tmp_path, monkeypatch):
+    from irs_project.data import validate
+
+    filename = "ois_quotes_long.csv"
+    quotes = pd.DataFrame({
+        "Date": ["2026-01-02", "2026-01-02"],
+        "Ticker": ["PERCENT_QUOTE", "DECIMAL_QUOTE"],
+        "Rate_Raw": [0.05, 0.04],
+        "Rate_Decimal": [0.0005, 0.04],
+    })
+    monkeypatch.setattr(validate, "REQUIRED_COLUMNS", {filename: list(quotes)})
+    config = {
+        "data": {"processed_directory": str(tmp_path)},
+        "series": {
+            "PERCENT_QUOTE": {"expected_unit": "percent"},
+            "DECIMAL_QUOTE": {"expected_unit": "decimal"},
+        },
+    }
+    quotes.to_csv(tmp_path / filename, index=False)
+    assert validate.validate_outputs(config) == []
+    quotes.loc[1, "Rate_Decimal"] = 0.0004
+    quotes.to_csv(tmp_path / filename, index=False)
+    assert validate.validate_outputs(config) == [
+        "DECIMAL_QUOTE: Rate_Decimal is inconsistent with configured rate units"
+    ]

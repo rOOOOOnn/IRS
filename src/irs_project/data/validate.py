@@ -9,6 +9,7 @@ from typing import Any
 import pandas as pd
 
 from .inspect import configured_path, load_config
+from .preprocess import infer_rate_decimal
 
 REQUIRED_COLUMNS: dict[str, list[str]] = {
     "ois_quotes_long.csv": [
@@ -89,17 +90,17 @@ def validate_outputs(config: dict[str, Any]) -> list[str]:
             errors.append(f"{name} missing columns: {missing_columns}")
 
     long = frames.get("ois_quotes_long.csv")
-    if long is not None:
+    if long is not None and {"Date", "Ticker", "Rate_Raw", "Rate_Decimal"} <= set(long):
         if long.duplicated(["Date", "Ticker"]).any():
             errors.append("ois_quotes_long.csv contains duplicate Date/Ticker rows")
-        numeric = pd.to_numeric(long["Rate_Decimal"], errors="coerce")
-        raw = pd.to_numeric(long["Rate_Raw"], errors="coerce")
-        comparable = numeric.notna() & raw.notna()
-        if (
-            comparable.any()
-            and not ((numeric[comparable] - raw[comparable] / 100).abs() < 1e-12).all()
-        ):
-            errors.append("Rate_Decimal is not consistent with inferred percentage conversion")
+        for ticker, quotes in long.groupby("Ticker"):
+            declared_unit = config["series"].get(ticker, {}).get("expected_unit")
+            raw = pd.to_numeric(quotes["Rate_Raw"], errors="coerce")
+            expected, _ = infer_rate_decimal(raw, declared_unit)
+            actual = pd.to_numeric(quotes["Rate_Decimal"], errors="coerce")
+            matches = (actual - expected).abs().lt(1e-12) | (actual.isna() & expected.isna())
+            if not matches.all():
+                errors.append(f"{ticker}: Rate_Decimal is inconsistent with configured rate units")
 
     wide = frames.get("ois_par_rates_wide.csv")
     if wide is not None and not wide.empty:

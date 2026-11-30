@@ -113,6 +113,7 @@ def run_multi_tenor_holdouts(
                 continue
             remaining = {key: value for key, value in full_quotes.items() if key not in holdout}
             endpoint = any(tenor in (available[0], available[-1]) for tenor in holdout)
+            evaluation_type = "ENDPOINT_EXTRAPOLATION" if endpoint else "INTERIOR"
             for method in selected_methods:
                 try:
                     curve = build_ois_curve(
@@ -131,7 +132,7 @@ def run_multi_tenor_holdouts(
                                 "Date": valuation_date,
                                 "Method": method,
                                 "Holdout_Set": "+".join(holdout),
-                                "Evaluation_Type": "ENDPOINT" if endpoint else "INTERIOR",
+                                "Evaluation_Type": evaluation_type,
                                 "Held_Out_Tenor": held_tenor,
                                 "Market_Quote": full_quotes[held_tenor],
                                 "Model_Quote": model_quote,
@@ -147,7 +148,7 @@ def run_multi_tenor_holdouts(
                             "Date": valuation_date,
                             "Method": method,
                             "Holdout_Set": "+".join(holdout),
-                                "Evaluation_Type": "ENDPOINT" if endpoint else "INTERIOR",
+                            "Evaluation_Type": evaluation_type,
                             "Held_Out_Tenor": ";".join(holdout),
                             "Status": "FAILED",
                             "Failure_Reason": str(error),
