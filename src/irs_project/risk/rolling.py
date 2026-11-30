@@ -54,9 +54,8 @@ def validate_config(config, factor_count):
         raise ValueError("Only the documented next-observation 1D horizon is supported")
 
 
-def prepare_changes(changes, levels, dates, tenors, sample_start):
+def prepare_changes(changes, levels, dates, tenors, sample_start, calendar):
     """Check source changes, level reconciliation, gaps and publication-calendar anomalies."""
-    calendar = calendar_from_name("US_GOVERNMENT_BOND")
     columns = [f"Delta_Zero_{t}" for t in tenors]
     zero_columns = [f"Zero_{t}" for t in tenors]
     missing = (set(columns) - set(changes)) | (set(zero_columns) - set(levels))
@@ -112,8 +111,6 @@ def run(root: Path, *, max_dates=None, overrides=None):
     validate_config(config, len(tenors))
     contract = IRSContract.from_config(load_yaml(root / "config/contract.yaml"))
     contract.validate()
-    if contract.valuation_basis != "EX_CASHFLOW":
-        raise ValueError("Risk P&L requires the existing EX_CASHFLOW pricing convention")
     selected_path = root / "outputs/curve_validation/selected_method.json"
     selection = json.loads(selected_path.read_text())
     if selection.get("selection_dataset") not in ("TRAINING", "VALIDATION"):
@@ -137,12 +134,14 @@ def run(root: Path, *, max_dates=None, overrides=None):
     for series in (history.index, history.fixings):
         if series.index.has_duplicates or series.index.isna().any():
             raise ValueError("Duplicate/invalid SOFR history dates")
+    calendar = calendar_from_name(curve_config["curve"]["calendar"])
     valid, audit = prepare_changes(
         changes,
         levels,
         market.index,
         tenors,
         pd.Timestamp(project["splits"]["training"]["start"]),
+        calendar,
     )
     start = pd.Timestamp(project["splits"]["test"]["start"])
     end = pd.Timestamp(project["splits"]["test"]["end"] or levels.index.max())
@@ -153,7 +152,6 @@ def run(root: Path, *, max_dates=None, overrides=None):
     out.mkdir(parents=True, exist_ok=True)
     audit.to_csv(out / "risk_factor_audit.csv", index=False, date_format="%Y-%m-%d")
     rows, diagnostics, alignment = [], [], []
-    calendar = calendar_from_name(curve_config["curve"]["calendar"])
     pnl_previous = pnl.index.to_series().shift()
     for number, target in enumerate(targets, 1):
         position = market.index.get_loc(target)
@@ -242,6 +240,12 @@ def run(root: Path, *, max_dates=None, overrides=None):
                     shocks, stats = generate_shocks(
                         model, window.to_numpy(dtype=float), config, np.random.default_rng(seed)
                     )
+                    if model == "PCA_MC":
+                        coverage = stats.pop("Marginal_Variance_Coverage")
+                        stats.update(
+                            (f"Variance_Coverage_{tenor}", ratio)
+                            for tenor, ratio in zip(tenors, coverage, strict=True)
+                        )
                     losses = np.concatenate(
                         [
                             repricer.losses(shocks[i : i + config["batch_size"]])
@@ -307,6 +311,9 @@ def run(root: Path, *, max_dates=None, overrides=None):
         "src/irs_project/pricing/floating_leg.py",
         "src/irs_project/pricing/scenario_repricing.py",
         "src/irs_project/curves/export.py",
+        "src/irs_project/curves/bootstrap.py",
+        "src/irs_project/curves/market_instruments.py",
+        "src/irs_project/pricing/fixed_leg.py",
     ]
     manifest = {
         "parameters": config,

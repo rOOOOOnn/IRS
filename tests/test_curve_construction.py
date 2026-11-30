@@ -91,3 +91,52 @@ def test_empty_daily_curve_failure_output_keeps_schema() -> None:
     failures = outputs["curve_failures.csv"]
     assert list(failures.columns) == ["Date", "Method", "Stage", "Failure_Reason"]
     assert failures.empty
+
+
+def test_curves_keep_own_dates_after_other_curve_and_restore_global_date():
+    import QuantLib as ql
+
+    config = load_curve_config()
+    with ql.SavedSettings():
+        settings = ql.Settings.instance()
+        original = ql.Date(2, 3, 2022)
+        settings.evaluationDate = original
+        first = build_ois_curve(VALUATION_DATE, QUOTES, "linear_zero", config)
+        quote = first.par_ois_rate("5Y")
+        maturity = first.max_date
+        discount = first.discount_factor(maturity)
+        second = build_ois_curve(pd.Timestamp("2024-08-30"), QUOTES, "linear_zero", config)
+        assert second.max_date != maturity
+        assert first.max_date == maturity
+        assert first.discount_factor(maturity) == pytest.approx(discount)
+        assert first.par_ois_rate("5Y") == pytest.approx(quote)
+        assert max(abs(row["Error_bps"]) for row in first.calibration_errors()) < 1e-4
+        assert settings.evaluationDate == original
+        config["curve"]["calibration_tolerance_bps"] = 0
+        with pytest.raises(ValueError, match="calibration error"):
+            build_ois_curve(VALUATION_DATE, QUOTES, "linear_zero", config)
+        assert settings.evaluationDate == original
+
+
+def test_all_curve_failures_return_empty_panels():
+    config = load_curve_config()
+    result = build_daily_curve_database(
+        pd.DataFrame({"Date": [VALUATION_DATE]}), "linear_zero", config
+    )
+    assert result["zero_curve_panel.csv"].empty
+    assert "Zero_5Y" in result["zero_curve_panel.csv"]
+    assert "Forward_4Y_5Y" in result["forward_rate_panel.csv"]
+    assert len(result["curve_failures.csv"]) == 1
+
+
+def test_multi_tenor_endpoint_holdout_without_optional_quotes():
+    from irs_project.curves.loto_validation import run_multi_tenor_holdouts
+
+    config = load_curve_config()
+    quotes = {config["tenors"][tenor]: QUOTES[tenor]
+              for tenor in config["required_pricing_tenors"]}
+    frame = pd.DataFrame([{"Date": VALUATION_DATE, **quotes}])
+    result = run_multi_tenor_holdouts(frame, config, ["linear_zero"])
+    endpoint = result[result["Holdout_Set"] == "4Y+5Y"]
+    assert endpoint["Status"].tolist() == ["SUCCESS", "SUCCESS"]
+    assert endpoint["Evaluation_Type"].tolist() == ["ENDPOINT", "ENDPOINT"]

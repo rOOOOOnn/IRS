@@ -23,7 +23,7 @@ def calibration_frame(curve: OISCurve) -> pd.DataFrame:
 def forward_shape_diagnostics(curve: OISCurve, step_days: int = 30) -> dict[str, Any]:
     calendar = calendar_from_name(curve.config["curve"]["calendar"])
     start = to_ql_date(curve.valuation_date)
-    end = curve.term_structure.maxDate()
+    end = to_ql_date(curve.max_date)
     dates: list[ql.Date] = []
     cursor = calendar.advance(start, step_days, ql.Days)
     while cursor < end:

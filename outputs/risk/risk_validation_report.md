@@ -14,7 +14,9 @@ published Index.
 - Maximum cutoff versus saved pricing error: USD 5.82e-11.
 
 The forecast dates, model statuses, rolling windows and exclusion reasons match the audit
-baseline. The adjusted tenor grid changes scenario prices and the resulting VaR and ES levels.
+baseline. The EWMA covariance now uses normalized weights over the entire estimation window. The
+PCA diagnostics report retained marginal variance by tenor. The 95% and 99% exception counts
+are unchanged after regenerating the forecasts.
 The realized loss on 2026-04-03 remains in the common sample after correcting its valuation.
 The next forecast is excluded because its cutoff has no exact Index. See the
 [pricing audit](../FINANCIAL_AUDIT_REPORT.md) and [backtest report](../backtesting/model_comparison.md).

@@ -137,3 +137,44 @@ def test_scenario_and_export_use_same_adjusted_tenor(tenor, valuation, expected)
         to_ql_date(valuation), to_ql_date(expected)
     )
     assert scenario.zero_rate(pd.Timestamp(expected)) == pytest.approx(0.041)
+
+
+def test_payment_lag_retains_unpaid_coupon_alongside_next_accrual():
+    from irs_project.pricing.fixed_leg import accrued_fixed, fixed_coupon
+    from irs_project.pricing.floating_leg import accrued_floating
+
+    contract = _contract()
+    schedule = build_payment_schedules(contract)
+    fixed = schedule.fixed[:2]
+    start, end, following, payment = pd.to_datetime(
+        ["2023-05-01", "2023-11-01", "2023-11-02", "2023-11-03"]
+    )
+    history = SofrHistory(
+        pd.Series(dtype=float), pd.Series([1, 1.02, 1.021, 1.022], index=[
+            start, end, following, payment
+        ])
+    )
+    assert accrued_fixed(end, contract, fixed) == fixed_coupon(contract, fixed[0])
+    for date, before_payment in [(following, True), (payment, False)]:
+        partial = contract.notional * contract.fixed_rate * (date - end).days / 360
+        expected = partial + (fixed_coupon(contract, fixed[0]) if before_payment else 0)
+        assert accrued_fixed(date, contract, fixed) == pytest.approx(expected)
+    assert accrued_floating(end, history, contract, fixed) == pytest.approx(200_000)
+    assert accrued_floating(following, history, contract, fixed) == pytest.approx(
+        200_000 + contract.notional * (1.021 / 1.02 - 1)
+    )
+    assert accrued_floating(payment, history, contract, fixed) == pytest.approx(
+        contract.notional * (1.022 / 1.02 - 1)
+    )
+
+
+def test_empty_valuations_produce_empty_pnl_with_schema():
+    from irs_project.pricing.daily_mtm import build_daily_valuations, selected_method_pnl
+
+    result = build_daily_valuations(
+        pd.DataFrame({"Date": pd.to_datetime([])}),
+        ["linear_zero"], load_curve_config(), _contract(), _history()
+    )
+    pnl = selected_method_pnl(result, "linear_zero", _contract(), _history())
+    assert pnl.empty
+    assert {"Date", "Total_PnL", "Valuation_Status"} <= set(pnl.columns)

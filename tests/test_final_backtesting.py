@@ -120,8 +120,10 @@ def test_common_sample_requires_all_models():
 
     df = pd.DataFrame(rows)
 
-    common = common_dates(df)
-    result = coverage(df, common)
+    levels = (0.90, 0.99)
+    df["Confidence_Level"] = df["Confidence_Level"].replace({0.95: 0.90})
+    common = common_dates(df, levels)
+    result = coverage(df, common, levels)
 
     assert result == {
         "Candidate_Dates": 2,
@@ -339,3 +341,51 @@ def test_legacy_backtesting_entry_point_cannot_write_outputs(tmp_path):
     assert "scripts/run_backtesting.py" in result.stderr
     assert output.read_bytes() == original
     assert not list(tmp_path.iterdir())
+
+
+def test_joint_coverage_uses_transition_endpoints():
+    from math import log
+
+    from irs_project.backtesting.backtest import conditional_coverage_test
+
+    dates = pd.date_range("2026-01-01", periods=22, freq="D")
+    as_of = dates - pd.Timedelta(days=1)
+    # Both segment starts are exceptions and must not enter the joint likelihood.
+    as_of = as_of.to_series(index=range(22))
+    as_of.iloc[11] -= pd.Timedelta(days=1)
+    exceptions = [1, 0, 0, 1, 0, 1, 1, 0, 0, 1, 0] * 2
+    group = pd.DataFrame({"Date": dates, "Forecast_As_Of": as_of,
+                          "Exception": exceptions, "Valid": True})
+    transitions = christoffersen_test(group)
+    assert transitions["Transitions"] == 20
+    n00, n01, n10, n11 = (transitions[k] for k in ("n00", "n01", "n10", "n11"))
+    alt = sum(n * log(n / total) for n, total in (
+        (n00, n00 + n01), (n01, n00 + n01), (n10, n10 + n11), (n11, n10 + n11)
+    ))
+    null = (n00 + n10) * log(0.95) + (n01 + n11) * log(0.05)
+    joint = conditional_coverage_test(transitions, 0.95)["LR_CC"]
+    assert joint == pytest.approx(2 * (alt - null))
+    assert joint != pytest.approx(
+        kupiec_test(exceptions, 0.95)["LR_UC"] + transitions["LR_IND"]
+    )
+
+
+def test_backtesting_fails_on_stale_risk_inputs(tmp_path):
+    import hashlib
+    import json
+    import runpy
+
+    script = Path(__file__).resolve().parents[1] / "scripts/run_backtesting.py"
+    validate = runpy.run_path(str(script))["validate_risk_manifest"]
+    source = "outputs/pricing/irs_mtm_pnl.csv"
+    pricing = tmp_path / source
+    pricing.parent.mkdir(parents=True)
+    pricing.write_bytes(b"Date,Loss\r\n2023-06-01,0\r\n")
+    risk = tmp_path / "outputs/risk"
+    risk.mkdir()
+    digest = hashlib.sha256(pricing.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+    (risk / "risk_run_manifest.json").write_text(json.dumps({"source_sha256": {source: digest}}))
+    validate(tmp_path)
+    pricing.write_bytes(b"Date,Loss\n2023-06-01,9\n")
+    with pytest.raises(ValueError, match="Stale risk forecast source"):
+        validate(tmp_path)

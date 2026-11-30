@@ -153,11 +153,14 @@ def bootstrap_es_ci(
         for segment in segments
     ]
 
-    starts = [
-        (j, k)
-        for j, segment in enumerate(segments)
-        for k in range(len(segment))
-    ]
+    sizes = np.array([len(segment) for segment in centered_segments])
+    # Given r remaining observations, pick a segment with weight m/min(m, B, r).
+    # The expected number of observations then remains proportional to m even
+    # for the truncated final block. Uniform circular starts weight each member equally.
+    probabilities = {}
+    for remaining in range(1, min(n, block_length) + 1):
+        weights = sizes / np.minimum(sizes, remaining)
+        probabilities[remaining] = weights / weights.sum()
 
     rng = np.random.default_rng(seed)
     bootstrap_means = np.empty(simulations)
@@ -169,16 +172,11 @@ def bootstrap_es_ci(
 
         while sampled_length < n:
 
-            index = rng.integers(len(starts))
-            j, k = starts[index]
-
+            remaining = min(block_length, n - sampled_length)
+            j = rng.choice(len(sizes), p=probabilities[remaining])
             segment = centered_segments[j]
-
-            length = min(
-                block_length,
-                len(segment),
-                n - sampled_length
-            )
+            k = rng.integers(sizes[j])
+            length = min(remaining, sizes[j])
 
             indices = (
                 k + np.arange(length)

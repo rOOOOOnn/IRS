@@ -9,7 +9,10 @@ Market Value = PV Floating - PV Fixed
 ```
 
 The engine uses an ex-cashflow value. A settled coupon is removed from market value and included once
-in `Net_Cashflow`, preventing payment-date double counting.
+in `Net_Cashflow`, preventing payment-date double counting. Accrued interest includes completed
+coupons until their payment date and partial accrual for the current period. Those two amounts
+can overlap during the payment lag. The accrued fields are separate from the discounted legs
+and do not change market value or P&L.
 
 ## Fixed Leg
 

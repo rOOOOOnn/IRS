@@ -38,6 +38,10 @@ def build_ois_helpers(
     convention = business_day_convention_from_name(curve_config["business_day_convention"])
     payment_frequency = frequency_from_name(curve_config["fixed_leg_frequency"])
     fixed_day_count = day_count_from_name(curve_config["fixed_leg_day_count"])
+    if curve_config["overnight_index"] != "SOFR":
+        raise ValueError("Only the SOFR overnight index is supported")
+    if curve_config["averaging_method"] != "COMPOUNDED":
+        raise ValueError("Only compounded OIS averaging is supported")
     index = make_sofr_index()
     ordered_tenors = [tenor for tenor in config["tenors"] if tenor in market_quotes]
     helpers: list[ql.OISRateHelper] = []

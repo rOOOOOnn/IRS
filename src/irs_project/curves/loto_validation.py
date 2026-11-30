@@ -95,7 +95,10 @@ def run_multi_tenor_holdouts(
     methods: Iterable[str] | None = None,
 ) -> pd.DataFrame:
     selected_methods = list(methods or config["methods"])
-    sample = month_end_sample(market)
+    frequency = config["validation"]["robustness_frequency"]
+    if frequency not in {"month_end", "daily"}:
+        raise ValueError(f"Unsupported robustness frequency: {frequency}")
+    sample = month_end_sample(market) if frequency == "month_end" else market
     rows: list[dict[str, Any]] = []
     for _, market_row in sample.iterrows():
         valuation_date = pd.Timestamp(market_row["Date"])
@@ -109,6 +112,7 @@ def run_multi_tenor_holdouts(
             if not set(holdout).issubset(available):
                 continue
             remaining = {key: value for key, value in full_quotes.items() if key not in holdout}
+            endpoint = any(tenor in (available[0], available[-1]) for tenor in holdout)
             for method in selected_methods:
                 try:
                     curve = build_ois_curve(
@@ -117,6 +121,7 @@ def run_multi_tenor_holdouts(
                         method,
                         config,
                         enforce_required_tenors=False,
+                        allow_extrapolation=endpoint,
                     )
                     for held_tenor in holdout:
                         model_quote = curve.par_ois_rate(held_tenor)
@@ -126,6 +131,7 @@ def run_multi_tenor_holdouts(
                                 "Date": valuation_date,
                                 "Method": method,
                                 "Holdout_Set": "+".join(holdout),
+                                "Evaluation_Type": "ENDPOINT" if endpoint else "INTERIOR",
                                 "Held_Out_Tenor": held_tenor,
                                 "Market_Quote": full_quotes[held_tenor],
                                 "Model_Quote": model_quote,
@@ -141,6 +147,7 @@ def run_multi_tenor_holdouts(
                             "Date": valuation_date,
                             "Method": method,
                             "Holdout_Set": "+".join(holdout),
+                                "Evaluation_Type": "ENDPOINT" if endpoint else "INTERIOR",
                             "Held_Out_Tenor": ";".join(holdout),
                             "Status": "FAILED",
                             "Failure_Reason": str(error),

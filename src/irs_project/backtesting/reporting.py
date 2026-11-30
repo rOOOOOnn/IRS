@@ -9,8 +9,6 @@ import numpy as np
 import pandas as pd
 
 MODELS = ("HS", "EWMA", "PCA_MC")
-LEVELS = (0.95, 0.99)
-FORECAST_KEYS = {(model, level) for model in MODELS for level in LEVELS}
 
 NON_BUSINESS = "NON_BUSINESS_FORECAST_OR_CUTOFF_DATE"
 INTERVAL = "REALIZED_PNL_INTERVAL_MISMATCH"
@@ -121,8 +119,9 @@ def validate_and_scope(df, alignment, diagnostics, config):
     return df
 
 
-def common_dates(df):
-    """Require all three models at both confidence levels."""
+def common_dates(df, levels):
+    """Require all models at every configured confidence level."""
+    forecast_keys = {(model, level) for model in MODELS for level in levels}
 
     valid = df[df["Valid"]]
 
@@ -138,27 +137,28 @@ def common_dates(df):
         )
 
         if (
-            combinations == FORECAST_KEYS
-            and len(group) == len(FORECAST_KEYS)
+            combinations == forecast_keys
+            and len(group) == len(forecast_keys)
         ):
             dates.append(date)
 
     return df[df["Date"].isin(dates)].copy()
 
 
-def coverage(df, common):
+def coverage(df, common, levels):
     """Summarize candidate and common valid dates."""
+    forecast_keys = {(model, level) for model in MODELS for level in levels}
 
     candidates = df["Date"].nunique()
     eligible = common["Date"].nunique()
 
     if not candidates or any(
-        len(group) != len(FORECAST_KEYS)
-        or set(zip(group["Model"], group["Confidence_Level"])) != FORECAST_KEYS
+        len(group) != len(forecast_keys)
+        or set(zip(group["Model"], group["Confidence_Level"])) != forecast_keys
         for _, group in df.groupby("Date")
     ):
         raise ValueError(
-            "Expected exactly six forecasts per candidate date, one per model and confidence level"
+            "Expected one forecast per model and configured confidence level on each date"
         )
 
     return {
@@ -293,10 +293,10 @@ def render_report(
             else f"{value:,.4f}"
         )
 
-    for confidence in LEVELS:
+    for confidence in sorted(results["Confidence_Level"].unique()):
 
         lines.extend([
-            f"### {confidence:.0%} Confidence Level",
+            f"### {confidence * 100:g}% Confidence Level",
             "",
             "| Model | N | Exceptions | Rate | "
             "Kupiec p | IND p | CC p | "
@@ -326,7 +326,7 @@ def render_report(
 
         lines.extend([
             "",
-            f"Expected exceedance rate: {1-confidence:.0%}.",
+            f"Expected exceedance rate: {100 * (1 - confidence):g}%.",
             ""
         ])
 
@@ -349,7 +349,7 @@ def render_report(
             "N/A" if pd.isna(sym_lower) else ("Yes" if sym_lower <= 0 <= sym_upper else "No")
         )
         lines.append(
-            f"| {row.Model} | {row.Confidence_Level:.0%} | {fmt(row.ES_Moment_Mean)} "
+            f"| {row.Model} | {row.Confidence_Level * 100:g}% | {fmt(row.ES_Moment_Mean)} "
             f"| [{fmt(lower)}, {fmt(upper)}] | {row.ES_Bootstrap_p:.6g} | {pivotal_zero} "
             f"| [{fmt(sym_lower)}, {fmt(sym_upper)}] "
             f"| {row.ES_Bootstrap_Symmetric_p:.6g} | {symmetric_zero} |"
@@ -384,7 +384,8 @@ def render_report(
         "",
         "- A p-value >= 0.05 means failure to reject, "
         "not proof that the model is correct.",
-        "- Christoffersen uses consecutive valid intervals only.",
+        "- Independence and joint coverage use consecutive transitions only. "
+        "Standalone Kupiec uses all valid dates.",
         "- Sparse exceedances can weaken chi-square approximations.",
         "- The ES calibration moment is `max(Loss - VaR, 0) / (1 - alpha) "
         "- (ES - VaR)`. Its expected value is zero under correct joint "
@@ -427,7 +428,7 @@ def plot_loss_vs_var(df, output_dir):
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    for confidence in LEVELS:
+    for confidence in sorted(df["Confidence_Level"].unique()):
         for model in MODELS:
 
             subset = df[
@@ -468,7 +469,7 @@ def plot_loss_vs_var(df, output_dir):
             )
 
             ax.set_title(
-                f"{model} - {confidence:.0%} "
+                f"{model} - {confidence * 100:g}% "
                 "Rolling VaR Backtesting"
             )
             ax.set_xlabel("Date")
@@ -479,9 +480,8 @@ def plot_loss_vs_var(df, output_dir):
             fig.autofmt_xdate()
             fig.tight_layout()
 
-            name = (
-                f"{model}_{int(confidence * 100)}_var.png"
-            )
+            level = f"{confidence * 100:g}".replace(".", "p")
+            name = f"{model}_{level}_var.png"
 
             fig.savefig(
                 output_dir / name,

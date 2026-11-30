@@ -60,6 +60,8 @@ def build_daily_valuations(
             try:
                 valuation_history = history
                 if project_carry:
+                    if pd.isna(index_date):
+                        raise ValueError("No published SOFR Index available by valuation date")
                     if index_date not in market_by_date.index:
                         raise ValueError("Missing OIS curve inputs for the last SOFR Index date")
                     prior = market_by_date.loc[index_date]
@@ -73,7 +75,6 @@ def build_daily_valuations(
                         valuation_date, index_date, prior_curve
                     )
                     record["Projected_SOFR_Carry_Factor"] = carry
-                # Build today last because QuantLib curve construction sets a global date.
                 curve = build_ois_curve(valuation_date, quotes, method, curve_config)
                 valuation = price_irs(valuation_date, curve, contract, valuation_history, periods)
                 record.update(
@@ -91,7 +92,11 @@ def build_daily_valuations(
             rows.append(record)
         if sequence % 100 == 0 or sequence == len(eligible):
             LOGGER.info("IRS pricing progress: %s/%s dates", sequence, len(eligible))
-    return pd.DataFrame(rows)
+    return pd.DataFrame(rows, columns=[
+        "Date", "Method", "PV_Fixed", "PV_Floating", "IRS_Market_Value",
+        "Accrued_Fixed", "Accrued_Floating", "Valuation_Status", "Failure_Reason",
+        "SOFR_Index_As_Of", "Projected_SOFR_Carry_Factor",
+    ])
 
 
 def _realized_net_cashflow(
@@ -127,7 +132,7 @@ def selected_method_pnl(
     ].copy()
     selected = selected.sort_values("Date").reset_index(drop=True)
     periods = build_payment_schedules(contract)
-    cashflows = [0.0]
+    cashflows = [0.0] if len(selected) else []
     for previous, current in zip(selected["Date"][:-1], selected["Date"][1:], strict=True):
         cashflows.append(
             _realized_net_cashflow(

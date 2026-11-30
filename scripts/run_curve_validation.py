@@ -162,7 +162,7 @@ def _recommendation_text(
             f"- Validation supports the Training winner: `{supported}`.",
             f"- Selected global method: `{selected_method}`.",
             "- Test results were not used for selection.",
-            "- The main comparison uses interior LOTO nodes; endpoints are reported separately.",
+            "- The main comparison follows the configured interior-only LOTO filter.",
             "- Regime-dependent switching is not adopted as the primary method because method "
             "switches can create artificial MTM changes; the mapping below remains diagnostic.",
             "",
@@ -214,7 +214,8 @@ def main() -> None:
     loto = attach_regime(loto, market)
     loto.to_csv(output_directory / "loto_detail.csv", index=False, date_format="%Y-%m-%d")
 
-    main_loto = loto.loc[loto["Evaluation_Type"] == "INTERIOR"]
+    interior_only = config["validation"]["interior_only_for_main_metrics"]
+    main_loto = loto.loc[loto["Evaluation_Type"] == "INTERIOR"] if interior_only else loto
     comparison = summarize_errors(main_loto, ["Method", "Dataset"])
     tenor = summarize_errors(loto, ["Method", "Dataset", "Held_Out_Tenor", "Evaluation_Type"])
     regime = summarize_errors(main_loto, ["Method", "Dataset", "Curve_Regime"])

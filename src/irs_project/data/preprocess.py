@@ -25,7 +25,17 @@ from .merge import (
 )
 
 
-def infer_rate_decimal(values: pd.Series) -> tuple[pd.Series, str]:
+def infer_rate_decimal(
+    values: pd.Series, expected_unit: str | None = None
+) -> tuple[pd.Series, str | None]:
+    if expected_unit == "percent":
+        warning = "UNIT_MAGNITUDE_REVIEW" if values.abs().gt(100).any() else None
+        return values / 100.0, warning
+    if expected_unit == "decimal":
+        warning = "UNIT_MAGNITUDE_REVIEW" if values.abs().gt(1).any() else None
+        return values.astype(float), warning
+    if expected_unit is not None:
+        raise ValueError(f"Unsupported expected rate unit: {expected_unit}")
     valid = values.dropna().abs()
     if not valid.empty and valid.quantile(0.99) <= 100 and valid.median() > 0.1:
         return values / 100.0, "UNIT_INFERRED_PERCENT"
@@ -33,6 +43,7 @@ def infer_rate_decimal(values: pd.Series) -> tuple[pd.Series, str]:
 
 
 def robust_jump_mask(values: pd.Series) -> pd.Series:
+    """Retrospective quality annotation; never filters model inputs."""
     differences = values.diff().abs()
     valid_differences = differences.dropna()
     if valid_differences.empty:
@@ -79,7 +90,9 @@ def standardize_series(series: Any, config: dict[str, Any]) -> tuple[pd.DataFram
         frame["Rate_Decimal"] = np.nan
         unit_flag = None
     else:
-        frame["Rate_Decimal"], unit_flag = infer_rate_decimal(frame["Value"])
+        frame["Rate_Decimal"], unit_flag = infer_rate_decimal(
+            frame["Value"], series.series_config.get("expected_unit")
+        )
         if unit_flag:
             for flags in flag_sets:
                 flags.add(unit_flag)
@@ -204,10 +217,7 @@ def build_quality_report(
             "- Bloomberg exports provide Security, date range, frequency, and "
             "PX_LAST/PX_BID fields, but no explicit unit field or Security Description."
         ),
-        (
-            "- Rate units are inferred as percentage points from ticker meaning and "
-            "observed magnitude; every converted rate retains `UNIT_INFERRED_PERCENT`."
-        ),
+        "- Rate conversion uses the configured units. Unusual magnitudes are flagged for review.",
         "- SOFR Index is preserved as an index and is never converted to a rate.",
         (
             "- USOSFR observations before 2018-04-02 are retained and flagged "

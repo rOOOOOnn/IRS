@@ -125,11 +125,12 @@ alternatives; unsupported conventions are not silently approximated.
 ## Shock models
 
 - HS: replay the 500 full zero-change vectors with equal probability, without demeaning.
-- EWMA: zero expected daily change, covariance recursion `S=lambda*S+(1-lambda)*dx*dx.T`,
-  chronological order, initialized with the first observation outer product; full-factor Gaussian MC.
+- EWMA: zero expected daily change and a weighted second moment using normalized exponential
+  weights over the full window, followed by full-factor Gaussian simulation.
 - PCA_MC: sample covariance, descending eigenpairs, retain the configured three components,
   independent standard Gaussian factors mapped back into all eight zero tenors; zero expected change.
-  Discarded factor risk and explained variance are reported. PCA does not imply Gaussian tails.
+  Truncation remains part of the model specification. Diagnostics report total explained
+  variance and the retained marginal variance fraction for each tenor.
 
 All three use exact shared-engine scenario revaluation rather than delta-only P&L. Empirical VaR
 uses inverse-CDF quantiles; ES integrates the worst probability mass including fractional boundary

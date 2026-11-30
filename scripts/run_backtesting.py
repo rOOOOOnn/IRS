@@ -5,6 +5,7 @@ Reads existing forecasts and pricing outputs.
 Does not rerun risk models or IRS pricing.
 """
 
+import json
 from pathlib import Path
 
 import pandas as pd
@@ -20,6 +21,21 @@ from irs_project.backtesting.reporting import (
     render_report,
     validate_and_scope,
 )
+from irs_project.risk.rolling import source_sha256
+
+
+def validate_risk_manifest(root):
+    path = root / "outputs/risk/risk_run_manifest.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    hashes = manifest["source_sha256"]
+    if manifest.get("partial_run") or "outputs/pricing/irs_mtm_pnl.csv" not in hashes:
+        raise ValueError("Backtesting requires a full risk run with pricing provenance")
+    for source, digest in hashes.items():
+        if source_sha256(root / source) != digest:
+            raise ValueError(
+                f"Stale risk forecast source: {source}. Rerun scripts/run_risk_models.py"
+            )
+
 
 
 def decision(p_value):
@@ -49,11 +65,12 @@ def main():
     with (root / "config/risk.yaml").open() as f:
         risk_config = yaml.safe_load(f)["risk"]
 
-    assert sorted(
-        risk_config["confidence_levels"]
-    ) == [0.95, 0.99]
-
-    assert risk_config["forecast_horizon"] == "1D"
+    levels = risk_config["confidence_levels"]
+    if not levels or len(levels) != len(set(levels)) or not all(0 < level < 1 for level in levels):
+        raise ValueError("Invalid risk confidence levels")
+    if risk_config["forecast_horizon"] != "1D":
+        raise ValueError("Only the 1D risk forecast horizon is supported")
+    validate_risk_manifest(root)
 
     # ---------------------------------------
     # 2. Load existing model outputs
@@ -75,7 +92,8 @@ def main():
     aligned = backtest.prepare_data(
         pnl,
         forecasts,
-        alignment
+        alignment,
+        levels,
     )
 
     aligned = validate_and_scope(
@@ -86,9 +104,9 @@ def main():
     )
 
     # All three models share one test sample.
-    shared = common_dates(aligned)
+    shared = common_dates(aligned, levels)
 
-    counts = coverage(aligned, shared)
+    counts = coverage(aligned, shared, levels)
 
     if counts["Common_Valid_Dates"] < 40:
         raise ValueError(

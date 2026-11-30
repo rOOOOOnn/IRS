@@ -24,15 +24,16 @@ Historical Simulation (HS), Exponentially Weighted Moving Average (EWMA), and PC
 ## Value at Risk Results
 
 The expected exception rates are 5% at 95% VaR and 1% at 99% VaR. An exception occurs when realized loss exceeds predicted VaR.
+Standalone Kupiec uses all valid dates. Independence and joint coverage use consecutive transitions.
 
 | Model | VaR Level | Exceptions | Exception Rate | Kupiec p | Christoffersen Independence p | Conditional Coverage p |
 |---|---:|---:|---:|---:|---:|---:|
-| HS | 95% | 22 | 2.65% | 0.000676155 | 0.289363 | 0.00176761 |
-| EWMA | 95% | 36 | 4.34% | 0.370582 | 0.697049 | 0.620869 |
-| PCA_MC | 95% | 17 | 2.05% | 1.05499e-05 | 0.421391 | 4.41552e-05 |
-| HS | 99% | 5 | 0.60% | 0.213866 | 0.823117 | 0.450447 |
-| EWMA | 99% | 12 | 1.45% | 0.226245 | 0.564065 | 0.407174 |
-| PCA_MC | 99% | 6 | 0.72% | 0.398622 | 0.764033 | 0.669452 |
+| HS | 95% | 22 | 2.65% | 0.000676155 | 0.289363 | 0.00322168 |
+| EWMA | 95% | 36 | 4.34% | 0.370582 | 0.697049 | 0.725939 |
+| PCA_MC | 95% | 17 | 2.05% | 1.05499e-05 | 0.421391 | 9.41267e-05 |
+| HS | 99% | 5 | 0.60% | 0.213866 | 0.823117 | 0.496763 |
+| EWMA | 99% | 12 | 1.45% | 0.226245 | 0.564065 | 0.361687 |
+| PCA_MC | 99% | 6 | 0.72% | 0.398622 | 0.764033 | 0.7159 |
 
 ![Realized loss and EWMA 95% VaR on the common test sample](outputs/backtesting/figures/EWMA_95_var.png)
 
@@ -42,14 +43,14 @@ Mean ES is the average forecasted tail loss in USD. The ES calibration moment ha
 
 | Model | ES Level | Mean ES | ES Calibration Moment Mean | Pivotal 95% CI | Equal-tailed p | Zero in CI |
 |---|---:|---:|---:|---|---:|:---:|
-| HS | 95% | 51,708.33 | -10,699.12 | [-14,759.24, -7,018.41] | 0.0009995 | No |
-| EWMA | 95% | 36,109.73 | 2,629.41 | [-2,879.01, 6,942.79] | 0.304914 | Yes |
-| PCA_MC | 95% | 44,975.66 | -3,645.62 | [-7,703.36, -415.10] | 0.020949 | No |
-| HS | 99% | 78,239.76 | -11,273.62 | [-18,374.10, -6,428.83] | 0.0009995 | No |
-| EWMA | 99% | 46,685.99 | 15,941.76 | [-738.47, 29,510.29] | 0.0586224 | Yes |
-| PCA_MC | 99% | 58,157.06 | 2,781.40 | [-6,965.46, 10,324.80] | 0.508363 | Yes |
+| HS | 95% | 51,708.33 | -10,699.12 | [-14,861.66, -7,050.34] | 0.0009995 | No |
+| EWMA | 95% | 36,109.67 | 2,628.73 | [-2,927.32, 7,098.27] | 0.308209 | Yes |
+| PCA_MC | 95% | 44,975.66 | -3,645.62 | [-7,500.04, -319.01] | 0.0239407 | No |
+| HS | 99% | 78,239.76 | -11,273.62 | [-18,391.14, -6,599.78] | 0.0009995 | No |
+| EWMA | 99% | 46,687.15 | 15,942.37 | [-1,593.44, 29,103.51] | 0.0721069 | Yes |
+| PCA_MC | 99% | 58,157.06 | 2,781.40 | [-7,203.29, 10,504.17] | 0.519724 | Yes |
 
-For EWMA at 99%, zero lies in the pivotal interval [-738.47, 29,510.29] (p = 0.0586224). The symmetric interval [1,193.23, 30,690.29] excludes zero (absolute-tail p = 0.035982). This is the only group whose 5% decision differs between the two methods.
+For EWMA at 99%, zero lies in the pivotal interval [-1,593.44, 29,103.51] (p = 0.0721069). The symmetric interval [759.62, 31,125.13] excludes zero (absolute-tail p = 0.0409795). The other groups have the same 5% decision under both interval constructions.
 The evidence applies to this swap and sample period. Sparse 99% VaR exceptions limit inference,
 and the exploratory, unconditional ES diagnostic is sensitive to interval construction,
 block length, and time-series dependence.

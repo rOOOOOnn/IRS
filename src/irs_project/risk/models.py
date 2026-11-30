@@ -37,9 +37,8 @@ def generate_shocks(model, changes, config, rng):
         return x.copy(), {"Scenario_Count": len(x)}
     if model == "EWMA":
         decay = config["ewma_decay"]
-        covariance = np.outer(x[0], x[0])
-        for dx in x[1:]:
-            covariance = decay * covariance + (1 - decay) * np.outer(dx, dx)
+        weights = decay ** np.arange(len(x) - 1, -1, -1)
+        covariance = (x.T * (weights / weights.sum())) @ x
     elif model == "PCA_MC":
         covariance = np.cov(x, rowvar=False)
     else:
@@ -54,4 +53,13 @@ def generate_shocks(model, changes, config, rng):
     explained = float(values[:k].sum() / values.sum()) if values.sum() else 1.0
     draws = rng.standard_normal((config["simulations"], k))
     shocks = (draws * np.sqrt(values[:k])) @ vectors[:, :k].T
-    return shocks, {"Scenario_Count": len(shocks), "Explained_Variance": explained}
+    diagnostics = {"Scenario_Count": len(shocks), "Explained_Variance": explained}
+    if model == "PCA_MC":
+        retained = vectors[:, :k] ** 2 @ values[:k]
+        total = np.diag(covariance)
+        coverage = np.clip(
+            np.divide(retained, total, out=np.ones_like(total), where=total > 0), 0, 1
+        )
+        diagnostics["Minimum_Marginal_Variance_Coverage"] = float(coverage.min())
+        diagnostics["Marginal_Variance_Coverage"] = coverage
+    return shocks, diagnostics

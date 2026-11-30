@@ -116,7 +116,10 @@ def test_changes_exclude_gaps_and_mismatches():
     levels = pd.DataFrame({"Zero_1Y": [0.01, 0.02, 0.03, 0.04]}, index=dates[[0, 1, 3, 4]])
     changes = levels.diff().rename(columns={"Zero_1Y": "Delta_Zero_1Y"})
     changes.loc[dates[4], "Delta_Zero_1Y"] = 0.02
-    valid, audit = prepare_changes(changes, levels, dates, ["1Y"], dates[0])
+    from irs_project.utils.conventions import calendar_from_name
+
+    calendar = calendar_from_name("US_GOVERNMENT_BOND")
+    valid, audit = prepare_changes(changes, levels, dates, ["1Y"], dates[0], calendar)
     assert valid.index.tolist() == [dates[1]]
     assert "MULTI_OBSERVATION_CHANGE" in audit.Reason.to_list()
     assert "CHANGE_LEVEL_MISMATCH" in audit.Reason.to_list()
@@ -144,6 +147,9 @@ def copy_inputs(tmp_path):
         "src/irs_project/pricing/floating_leg.py",
         "src/irs_project/pricing/scenario_repricing.py",
         "src/irs_project/curves/export.py",
+        "src/irs_project/curves/bootstrap.py",
+        "src/irs_project/curves/market_instruments.py",
+        "src/irs_project/pricing/fixed_leg.py",
     ]
     for relative in paths:
         destination = tmp_path / relative
@@ -246,3 +252,17 @@ def test_risk_manifest_hash_normalizes_text_only(tmp_path):
     binary = tmp_path / "raw.xlsx"
     binary.write_bytes(crlf.read_bytes())
     assert source_sha256(binary) != source_sha256(lf)
+
+
+def test_ewma_short_window_uses_normalized_second_moment():
+    class IdentityDraws:
+        def standard_normal(self, shape):
+            assert shape == (2, 2)
+            return np.eye(2)
+
+    x = np.array([[4.0, 0.0], [0.0, 1.0], [1.0, 2.0]])
+    decay = 0.94
+    weights = np.array([decay**2, decay, 1.0])
+    expected = sum(w * np.outer(row, row) for w, row in zip(weights, x, strict=True))
+    draws, _ = generate_shocks("EWMA", x, {"ewma_decay": decay, "simulations": 2}, IdentityDraws())
+    np.testing.assert_allclose(draws.T @ draws, expected / weights.sum())

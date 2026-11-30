@@ -101,8 +101,12 @@ def accrued_floating(
     contract: IRSContract,
     periods: list[AccrualPeriod],
 ) -> float:
-    for period in periods:
-        if period.start_date < valuation_date < period.end_date:
-            factor = history.realized_factor(period.start_date, valuation_date, valuation_date)
-            return float(contract.notional * (factor - 1.0))
-    return 0.0
+    return float(sum(
+        contract.notional * (
+            history.realized_factor(
+                period.start_date, min(valuation_date, period.end_date), valuation_date
+            ) - 1.0
+        )
+        for period in periods
+        if period.start_date < valuation_date < period.payment_date
+    ))

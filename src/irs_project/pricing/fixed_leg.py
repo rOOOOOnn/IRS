@@ -36,10 +36,11 @@ def accrued_fixed(
     periods: list[AccrualPeriod],
 ) -> float:
     day_count = day_count_from_name(contract.fixed_day_count)
+    accrued = 0.0
     for period in periods:
-        if period.start_date < valuation_date < period.end_date:
+        if period.start_date < valuation_date < period.payment_date:
             fraction = day_count.yearFraction(
-                to_ql_date(period.start_date), to_ql_date(valuation_date)
+                to_ql_date(period.start_date), to_ql_date(min(valuation_date, period.end_date))
             )
-            return float(contract.notional * contract.fixed_rate * fraction)
-    return 0.0
+            accrued += contract.notional * contract.fixed_rate * fraction
+    return float(accrued)

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
+from math import isfinite
+from threading import RLock
 from typing import Any
 
 import QuantLib as ql
@@ -12,6 +15,15 @@ from irs_project.utils.dates import DateLike, from_ql_date, to_ql_date, to_times
 
 from .interpolation import InterpolationMethod, build_piecewise_curve
 from .market_instruments import OISInstrumentSet, build_ois_helpers, make_ois_swap
+
+_EVALUATION_LOCK = RLock()
+
+
+@contextmanager
+def _evaluation_date(date):
+    with _EVALUATION_LOCK, ql.SavedSettings():
+        ql.Settings.instance().evaluationDate = date
+        yield
 
 
 @dataclass
@@ -65,11 +77,16 @@ class OISCurve:
         )
 
     def par_ois_rate(self, tenor: str) -> float:
-        handle = ql.YieldTermStructureHandle(self.term_structure)
-        swap = make_ois_swap(tenor, 0.0, handle, self.config)
-        return float(swap.fairRate())
+        with _evaluation_date(to_ql_date(self.valuation_date)):
+            handle = ql.YieldTermStructureHandle(self.term_structure)
+            swap = make_ois_swap(tenor, 0.0, handle, self.config)
+            return float(swap.fairRate())
 
     def calibration_errors(self) -> list[dict[str, Any]]:
+        with _evaluation_date(to_ql_date(self.valuation_date)):
+            return self._calibration_errors()
+
+    def _calibration_errors(self) -> list[dict[str, Any]]:
         rows = []
         for tenor, helper in zip(self.instruments.tenors, self.instruments.helpers, strict=True):
             model_quote = float(helper.impliedQuote())
@@ -102,23 +119,33 @@ def build_ois_curve(
     if len(market_quotes) < 3:
         raise ValueError("At least three market tenors are required to build a curve")
     ql_date = to_ql_date(valuation_date)
-    ql.Settings.instance().evaluationDate = ql_date
-    instruments = build_ois_helpers(market_quotes, config)
-    day_counter = day_count_from_name(config["curve"]["reference_day_count"])
-    term_structure = build_piecewise_curve(method, ql_date, instruments.helpers, day_counter)
-    extrapolate = (
-        bool(config["curve"]["allow_extrapolation"])
-        if allow_extrapolation is None
-        else allow_extrapolation
-    )
-    if extrapolate:
-        term_structure.enableExtrapolation()
-    term_structure.discount(term_structure.maxDate())
-    return OISCurve(
-        valuation_date=to_timestamp(valuation_date),
-        method=str(InterpolationMethod(method)),
-        term_structure=term_structure,
-        instruments=instruments,
-        config=config,
-        allow_extrapolation=extrapolate,
-    )
+    tolerance = float(config["curve"]["calibration_tolerance_bps"])
+    if not isfinite(tolerance) or tolerance < 0:
+        raise ValueError("Calibration tolerance must be finite and nonnegative")
+    with _evaluation_date(ql_date):
+        instruments = build_ois_helpers(market_quotes, config)
+        day_counter = day_count_from_name(config["curve"]["reference_day_count"])
+        term_structure = build_piecewise_curve(method, ql_date, instruments.helpers, day_counter)
+        extrapolate = (
+            bool(config["curve"]["allow_extrapolation"])
+            if allow_extrapolation is None
+            else allow_extrapolation
+        )
+        if extrapolate:
+            term_structure.enableExtrapolation()
+        term_structure.discount(term_structure.maxDate())
+        curve = OISCurve(
+            valuation_date=to_timestamp(valuation_date),
+            method=str(InterpolationMethod(method)),
+            term_structure=term_structure,
+            instruments=instruments,
+            config=config,
+            allow_extrapolation=extrapolate,
+        )
+        errors = [abs(row["Error_bps"]) for row in curve._calibration_errors()]
+        if any(not isfinite(error) or error > tolerance for error in errors):
+            raise ValueError(f"Curve calibration error exceeds {tolerance:g} bps")
+        # Bootstrap helpers are relative-date instruments. Freeze the calibrated
+        # term structure so later global date changes cannot move its pillars.
+        term_structure.freeze()
+        return curve

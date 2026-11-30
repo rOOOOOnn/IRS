@@ -9,7 +9,6 @@ from scipy.stats import chi2
 # Project root: IRS/
 ROOT = Path(__file__).resolve().parents[3]
 
-TEST_START = pd.Timestamp("2023-05-31")
 MODELS = ("HS", "EWMA", "PCA_MC")
 
 
@@ -38,7 +37,7 @@ def read_inputs():
 
     return pnl, risk, alignment
 
-def prepare_data(pnl, risk, alignment):
+def prepare_data(pnl, risk, alignment, confidence_levels):
     """Align forecasts to next-observation realized loss."""
 
     required_pnl = {
@@ -109,9 +108,6 @@ def prepare_data(pnl, risk, alignment):
         validate="many_to_one",
     )
 
-    # Restrict to the specified out-of-sample period.
-    df = df[df["Date"] >= TEST_START].copy()
-
     # Convert to numeric values.
     for col in (
         "Confidence_Level", "VaR", "ES",
@@ -145,7 +141,7 @@ def prepare_data(pnl, risk, alignment):
     df["Valid"] = (
         finite
         & df["Model"].isin(MODELS)
-        & df["Confidence_Level"].isin([0.95, 0.99])
+        & df["Confidence_Level"].isin(confidence_levels)
         & df["Forecast_Horizon"].eq("1D")
         & df["VaR"].ge(0)
         & df["ES"].ge(df["VaR"])
@@ -298,23 +294,19 @@ def christoffersen_test(group):
     }
 
 
-def conditional_coverage_test(lr_uc, lr_ind):
-    """Combined unconditional and independence test."""
-    if not (
-        np.isfinite(lr_uc)
-        and np.isfinite(lr_ind)
-    ):
-        return {
-            "LR_CC": np.nan,
-            "p_CC": np.nan,
-        }
+def conditional_coverage_test(transitions, confidence):
+    """Joint likelihood ratio conditional on each segment's first observation."""
+    if not np.isfinite(transitions["LR_IND"]):
+        return {"LR_CC": np.nan, "p_CC": np.nan}
+    misses = transitions["n00"] + transitions["n10"]
+    hits = transitions["n01"] + transitions["n11"]
+    p = hits / (hits + misses)
+    p0 = 1 - confidence
+    lr_uc = 2 * (xlogy(hits, p) + xlogy(misses, 1 - p)
+                 - xlogy(hits, p0) - xlogy(misses, 1 - p0))
+    lr_cc = max(0.0, lr_uc + transitions["LR_IND"])
+    return {"LR_CC": float(lr_cc), "p_CC": float(chi2.sf(lr_cc, df=2))}
 
-    lr_cc = lr_uc + lr_ind
-
-    return {
-        "LR_CC": float(lr_cc),
-        "p_CC": float(chi2.sf(lr_cc, df=2)),
-    }
 
 def es_diagnostics(valid, confidence):
     """Descriptive ES and tail-calibration diagnostics."""
@@ -403,10 +395,7 @@ def summarize_models(df, sample_name):
         uc = kupiec_test(exceptions, confidence)
         ind = christoffersen_test(group)
 
-        cc = conditional_coverage_test(
-            uc["LR_UC"],
-            ind["LR_IND"],
-        )
+        cc = conditional_coverage_test(ind, confidence)
 
         es = es_diagnostics(valid, confidence)
 

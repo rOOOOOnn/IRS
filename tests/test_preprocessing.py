@@ -1,4 +1,5 @@
 import pandas as pd
+import pytest
 
 from irs_project.data.merge import (
     ALL_TENOR_COLUMNS,
@@ -71,3 +72,9 @@ def test_five_year_policy_keeps_optional_gap_and_drops_required_gap() -> None:
     assert incomplete.loc[0, "Missing_Required_Tenors"] == "5Y"
     assert incomplete.loc[0, "Treatment"] == "DROPPED_FROM_COMPLETE_CURVE_PANEL"
     assert by_tenor.set_index("Tenor").loc["7Y", "Missing_Dates"] == 1
+
+
+def test_declared_percent_converts_very_low_and_negative_rates():
+    converted, flag = infer_rate_decimal(pd.Series([-0.01, 0.05, 0.09]), "percent")
+    assert converted.tolist() == pytest.approx([-0.0001, 0.0005, 0.0009])
+    assert flag is None

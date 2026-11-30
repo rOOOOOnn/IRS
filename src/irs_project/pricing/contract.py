@@ -30,6 +30,7 @@ class IRSContract:
     lockout_days: int
     valuation_basis: str
     floating_payment_frequency: str | None = None
+    framework: str = "SINGLE_CURVE_SOFR"
 
     @classmethod
     def from_config(cls, config: dict[str, Any]) -> IRSContract:
@@ -56,6 +57,7 @@ class IRSContract:
             observation_shift=bool(contract_value(config, "observation_shift")),
             lockout_days=contract_value(config, "lockout_days"),
             valuation_basis=str(contract_value(config, "valuation_basis")),
+            framework=str(contract_value(config, "framework")),
         )
 
     def validate(self) -> None:
@@ -69,6 +71,13 @@ class IRSContract:
             raise ValueError("Only pay-fixed/receive-floating is supported in this project")
         if self.floating_reference != "COMPOUNDED_SOFR":
             raise ValueError("Only compounded SOFR is supported")
+
+        if self.valuation_basis != "EX_CASHFLOW":
+            raise ValueError("Only EX_CASHFLOW valuation is supported")
+        if self.framework != "SINGLE_CURVE_SOFR":
+            raise ValueError("Only the SINGLE_CURVE_SOFR framework is supported")
+        if self.payment_lag_days < 0:
+            raise ValueError("Payment lag must be nonnegative")
 
         for name in ("observation_lookback_days", "observation_shift", "lockout_days"):
             if getattr(self, name) != 0:
