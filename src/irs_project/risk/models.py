@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 MODELS = ("HS", "EWMA", "PCA_MC")
+ALL_MODELS = (*MODELS, "EWMA_T", "PCA_MC_T")
 OUTPUT_COLUMNS = [
     "Date",
     "Model",
@@ -35,12 +36,14 @@ def generate_shocks(model, changes, config, rng):
         raise ValueError("Invalid rolling window")
     if model == "HS":
         return x.copy(), {"Scenario_Count": len(x)}
-    if model == "EWMA":
+    student_t = model in ("EWMA_T", "PCA_MC_T")
+    base_model = {"EWMA_T": "EWMA", "PCA_MC_T": "PCA_MC"}.get(model, model)
+    if base_model == "EWMA":
         decay = config["ewma_decay"]
         covariance = np.outer(x[0], x[0])
         for dx in x[1:]:
             covariance = decay * covariance + (1 - decay) * np.outer(dx, dx)
-    elif model == "PCA_MC":
+    elif base_model == "PCA_MC":
         covariance = np.cov(x, rowvar=False)
     else:
         raise ValueError(f"Unknown model: {model}")
@@ -50,8 +53,21 @@ def generate_shocks(model, changes, config, rng):
         raise ValueError("Covariance is not positive semidefinite")
     order = np.argsort(values)[::-1]
     values, vectors = np.maximum(values[order], 0), vectors[:, order]
-    k = config["pca_factors"] if model == "PCA_MC" else x.shape[1]
+    k = config["pca_factors"] if base_model == "PCA_MC" else x.shape[1]
     explained = float(values[:k].sum() / values.sum()) if values.sum() else 1.0
     draws = rng.standard_normal((config["simulations"], k))
+    metadata = {"Distribution": "GAUSSIAN"}
+    if student_t:
+        nu = float(config["student_t_df"])
+        if not np.isfinite(nu) or nu <= 2:
+            raise ValueError("Student t degrees of freedom must be finite and exceed 2")
+        chi2 = rng.chisquare(nu, size=(config["simulations"], 1))
+        if not np.isfinite(chi2).all() or (chi2 <= 0).any():
+            raise ValueError("Invalid chi-square draws")
+        # Common scale per scenario: multivariate t, standardized to unit covariance.
+        draws *= np.sqrt((nu - 2) / chi2)
+        metadata = {"Distribution": "STUDENT_T", "Student_T_DF": nu}
     shocks = (draws * np.sqrt(values[:k])) @ vectors[:, :k].T
-    return shocks, {"Scenario_Count": len(shocks), "Explained_Variance": explained}
+    if not np.isfinite(shocks).all():
+        raise ValueError("Nonfinite simulated shocks")
+    return shocks, {"Scenario_Count": len(shocks), "Explained_Variance": explained, **metadata}
