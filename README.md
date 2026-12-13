@@ -55,6 +55,15 @@ The evidence applies to this swap and sample period. Sparse 99% VaR exceptions l
 and the exploratory, unconditional ES diagnostic is sensitive to interval construction,
 block length, and time-series dependence.
 
+## Student-t vs Gaussian
+
+Both pairs use the same 830 out-of-sample dates and the same backtesting methods.
+
+- **EWMA-t:** VaR exception rates moved closer to target at both levels (4.34% to 5.18% at 95%, and 1.45% to 1.33% at 99%). Pinball scores fell at both levels. The ES calibration moment mean moved closer to zero at both levels, most notably at 99% (USD 15,942.37 to USD 980.16). Both variants' pivotal ES intervals contain zero at both levels.
+- **PCA-MC-t:** At 95%, the exception rate moved closer to target and the pinball score fell, but conditional coverage was still rejected. At 99%, both variants had six exceptions and the pinball score rose from 614.70 to 630.32. The mean ES calibration moment moved farther from zero at both levels, and the 99% pivotal interval excludes zero for PCA-MC-t while it contains zero for Gaussian PCA-MC.
+
+These are descriptive comparisons on this sample. See the [paired backtest report](outputs/backtesting/student_t_backtest.md) for the full results.
+
 ## Research Outputs
 
 | Area | Results |
