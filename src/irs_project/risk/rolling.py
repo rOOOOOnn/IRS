@@ -18,7 +18,7 @@ from irs_project.pricing.risk_horizon import HorizonRepricer
 from irs_project.utils.conventions import calendar_from_name
 from irs_project.utils.dates import to_ql_date
 
-from .models import MODELS, OUTPUT_COLUMNS, empirical_var_es, generate_shocks
+from .models import ALL_MODELS, MODELS, OUTPUT_COLUMNS, empirical_var_es, generate_shocks
 
 LOGGER = logging.getLogger(__name__)
 
@@ -47,6 +47,9 @@ def validate_config(config, factor_count):
         raise ValueError("Invalid EWMA decay")
     if not 1 <= config["pca_factors"] <= factor_count:
         raise ValueError("Invalid PCA factors")
+    nu = float(config["student_t_df"])
+    if not np.isfinite(nu) or nu <= 2:
+        raise ValueError("Student t degrees of freedom must be finite and exceed 2")
     levels = config["confidence_levels"]
     if not levels or len(levels) != len(set(levels)) or not all(0 < a < 1 for a in levels):
         raise ValueError("Invalid confidence levels")
@@ -229,7 +232,7 @@ def run(root: Path, *, max_dates=None, overrides=None):
             )
         except Exception as error:
             common_error = f"{type(error).__name__}: {error}"
-        for model_id, model in enumerate(MODELS):
+        for model_id, model in enumerate(ALL_MODELS):
             error = common_error
             stats = {}
             forecasts = {}
@@ -240,7 +243,7 @@ def run(root: Path, *, max_dates=None, overrides=None):
                     shocks, stats = generate_shocks(
                         model, window.to_numpy(dtype=float), config, np.random.default_rng(seed)
                     )
-                    if model == "PCA_MC":
+                    if model in ("PCA_MC", "PCA_MC_T"):
                         coverage = stats.pop("Marginal_Variance_Coverage")
                         stats.update(
                             (f"Variance_Coverage_{tenor}", ratio)
@@ -285,6 +288,15 @@ def run(root: Path, *, max_dates=None, overrides=None):
             LOGGER.info("Risk forecasts: %s/%s target dates", number, len(targets))
     result = pd.DataFrame(rows, columns=OUTPUT_COLUMNS)
     diagnostic = pd.DataFrame(diagnostics)
+    result.to_csv(out / "risk_model_outputs_distribution_comparison.csv",
+                  index=False, date_format="%Y-%m-%d")
+    diagnostic.to_csv(out / "risk_distribution_diagnostics.csv",
+                      index=False, date_format="%Y-%m-%d")
+    comparison_rows = len(result)
+    comparison_successes = int(diagnostic["Status"].eq("SUCCESS").sum())
+    comparison_failures = int(diagnostic["Status"].eq("FAILED").sum())
+    result = result.loc[result.Model.isin(MODELS)].reset_index(drop=True)
+    diagnostic = diagnostic.loc[diagnostic.Model.isin(MODELS)].reset_index(drop=True)
     result.to_csv(out / "risk_model_outputs.csv", index=False, date_format="%Y-%m-%d")
     diagnostic.to_csv(out / "risk_forecast_diagnostics.csv", index=False, date_format="%Y-%m-%d")
     pd.DataFrame(alignment).to_csv(
@@ -317,6 +329,11 @@ def run(root: Path, *, max_dates=None, overrides=None):
     ]
     manifest = {
         "parameters": config,
+        "distribution_models": list(ALL_MODELS),
+        "comparison_output_rows": comparison_rows,
+        "comparison_successful_model_dates": comparison_successes,
+        "comparison_failed_model_dates": comparison_failures,
+        "student_t_convention": "Shared chi-square scale; covariance matched; fixed df exploratory",
         "selected_curve_method": method,
         "risk_factors": tenors,
         "test_start": str(start.date()),

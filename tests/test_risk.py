@@ -266,3 +266,67 @@ def test_ewma_short_window_uses_normalized_second_moment():
     expected = sum(w * np.outer(row, row) for w, row in zip(weights, x, strict=True))
     draws, _ = generate_shocks("EWMA", x, {"ewma_decay": decay, "simulations": 2}, IdentityDraws())
     np.testing.assert_allclose(draws.T @ draws, expected / weights.sum())
+
+
+@pytest.mark.parametrize("model", ["EWMA_T", "PCA_MC_T"])
+def test_student_t_covariance_and_reproducibility(model):
+    x = np.random.default_rng(8).normal(size=(500, 8)) * 1e-4
+    cfg = {"pca_factors": 3, "simulations": 250000,
+           "ewma_decay": 0.94, "student_t_df": 7.0}
+    shocks, info = generate_shocks(model, x, cfg, np.random.default_rng(10))
+    again, _ = generate_shocks(model, x, cfg, np.random.default_rng(10))
+    np.testing.assert_array_equal(shocks, again)
+    if model == "EWMA_T":
+        weights = 0.94 ** np.arange(len(x) - 1, -1, -1)
+        covariance = (x.T * (weights / weights.sum())) @ x
+    else:
+        values, vectors = np.linalg.eigh(np.cov(x, rowvar=False))
+        covariance = (vectors[:, -3:] * values[-3:]) @ vectors[:, -3:].T
+    np.testing.assert_allclose(np.cov(shocks, rowvar=False), covariance,
+                               atol=0.02 * np.max(np.diag(covariance)), rtol=0.04)
+    assert info["Student_T_DF"] == 7
+    for bad in [2, -1, np.nan, np.inf]:
+        with pytest.raises(ValueError):
+            generate_shocks(model, x, {**cfg, "student_t_df": bad}, np.random.default_rng(1))
+
+
+def test_distribution_outputs_and_information_cutoff(tmp_path):
+    root = copy_inputs(tmp_path)
+    run(root, max_dates=2, overrides={"simulations": 200})
+    out = root / "outputs/risk_smoke"
+    path = out / "risk_model_outputs_distribution_comparison.csv"
+    before = pd.read_csv(path)
+    assert before.columns.tolist() == OUTPUT_COLUMNS
+    assert len(before) == 20
+    assert set(before.Model) == {"HS", "EWMA", "PCA_MC", "EWMA_T", "PCA_MC_T"}
+    diagnostic = pd.read_csv(out / "risk_distribution_diagnostics.csv")
+    assert diagnostic.Status.eq("SUCCESS").all()
+    cutoff = pd.Timestamp(before.Forecast_As_Of.max())
+    for relative in ["outputs/curves/zero_curve_panel.csv",
+                     "outputs/curves/zero_rate_changes.csv",
+                     "data/processed/ois_par_rates_wide.csv",
+                     "data/processed/sofr_index.csv", "data/processed/sofr_fixings.csv"]:
+        frame = pd.read_csv(root / relative, parse_dates=["Date"])
+        numeric = frame.select_dtypes(include="number").columns
+        frame.loc[frame.Date > cutoff, numeric] *= 10
+        frame.to_csv(root / relative, index=False)
+    run(root, max_dates=2, overrides={"simulations": 200})
+    pd.testing.assert_frame_equal(before, pd.read_csv(path))
+
+
+@pytest.mark.parametrize("model", ["EWMA", "PCA_MC"])
+def test_gaussian_draws_preserve_original_algorithm(model):
+    x = np.random.default_rng(42).normal(size=(500, 8)) * 1e-4
+    cfg = {"pca_factors": 3, "simulations": 1000, "ewma_decay": 0.94}
+    covariance = np.cov(x, rowvar=False)
+    if model == "EWMA":
+        weights = cfg["ewma_decay"] ** np.arange(len(x) - 1, -1, -1)
+        covariance = (x.T * (weights / weights.sum())) @ x
+    values, vectors = np.linalg.eigh((covariance + covariance.T) / 2)
+    order = np.argsort(values)[::-1]
+    values, vectors = np.maximum(values[order], 0), vectors[:, order]
+    k = 3 if model == "PCA_MC" else 8
+    draws = np.random.default_rng(9).standard_normal((1000, k))
+    expected = (draws * np.sqrt(values[:k])) @ vectors[:, :k].T
+    actual, _ = generate_shocks(model, x, cfg, np.random.default_rng(9))
+    np.testing.assert_array_equal(actual, expected)

@@ -71,3 +71,20 @@ window boundaries and zero-shock checks are in `risk_forecast_diagnostics.csv`;
 `risk_pnl_alignment.csv` records realized-loss alignment. Never fill missing forecasts with zero.
 See `docs/risk_methodology.md` for the explicit cutoff-curve projection of unpublished future
 SOFR Index and the cashflow-aware holding-period repricing convention.
+
+
+## Exploratory Student t distribution extension
+
+The original three-model seven-column risk_model_outputs.csv remains unchanged.
+The additional risk_model_outputs_distribution_comparison.csv uses the same columns,
+with HS, EWMA, PCA_MC, EWMA_T and PCA_MC_T as Model identifiers. Consumers must
+explicitly opt into this file; existing ensemble weights still refer to the original models.
+The full five-variant diagnostics are in risk_distribution_diagnostics.csv.
+Student t uses fixed df=5 as an exploratory baseline, not a Test-selected optimum.
+A common chi-square multiplier per scenario creates a multivariate t with covariance
+matched to the Gaussian version (the retained rank-three covariance for PCA).
+PCA t factors are uncorrelated but dependent. HS remains empirical.
+All pricing, cutoff, P&L alignment and failed-date rules apply to both extensions.
+The two additional figures compare 99% VaR and ES within EWMA and PCA separately.
+No claim of improved accuracy is made before backtesting. More simulations do not
+increase historical information, and extreme scenarios are not silently discarded.

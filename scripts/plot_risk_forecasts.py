@@ -72,6 +72,31 @@ def write_figures(root: Path) -> None:
     plt.close(fig)
 
 
+    comparison_path = directory / "risk_model_outputs_distribution_comparison.csv"
+    if comparison_path.exists():
+        comparison = pd.read_csv(comparison_path, parse_dates=["Date"])
+        for gaussian, student in (("EWMA", "EWMA_T"), ("PCA_MC", "PCA_MC_T")):
+            fig, axes = plt.subplots(2, 1, figsize=(13, 7), sharex=True)
+            for ax, measure in zip(axes, ("VaR", "ES"), strict=True):
+                for model in (gaussian, student):
+                    data = comparison.loc[
+                        (comparison.Model == model) & (comparison.Confidence_Level == 0.99)
+                    ]
+                    ax.plot(data.Date, data[measure] / 1000, label=f"{model}: 99% {measure}")
+                    failed = data[measure].isna()
+                    ax.scatter(data.loc[failed, "Date"], [0] * int(failed.sum()),
+                               marker="x", s=10, label=f"{model}: unavailable")
+                ax.set_ylabel("USD thousands")
+                ax.grid(alpha=0.2)
+                ax.legend(fontsize=8)
+            axes[-1].set_xlabel("Target / realization date")
+            fig.suptitle(f"{gaussian}: Gaussian vs covariance-matched Student t")
+            fig.tight_layout()
+            fig.savefig(figure_dir / f"{gaussian.lower()}_gaussian_vs_student_t_99_var_es.png",
+                        dpi=160)
+            plt.close(fig)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=PROJECT_ROOT)

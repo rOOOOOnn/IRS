@@ -3,6 +3,7 @@ risk:
   confidence_levels: [0.95, 0.99]
   simulations: 50000
   seed: 5003
+  student_t_df: 5.0  # Exploratory fixed baseline, not selected on Test performance.
   ewma_decay: 0.94
   pca_factors: 3
   batch_size: 10000

@@ -158,3 +158,15 @@ assert (joined.loc[valid, "Forecast_As_Of"] == joined.loc[valid, "PnL_Previous_D
 Do not replace missing VaR/ES with zero in an ensemble. Compare models on a documented common
 successful sample and report excluded targets separately. Backtesting/ensemble statistical tests
 are separate modules; this change supplies their inputs rather than claiming test-period calibration.
+
+
+## Exploratory Student-t forecasts
+
+The canonical seven-column forecast table still contains HS, EWMA and PCA_MC.
+The separate distribution comparison CSV adds EWMA_T and PCA_MC_T, and
+risk_distribution_diagnostics.csv records the five variants' statuses.
+Both t variants use the existing covariance estimates and a common chi-square
+scale per scenario. With fixed df=5, the scale matches the Gaussian covariance
+in expectation, including PCA's retained subspace. Pricing, cutoff and loss
+definitions are shared. The degrees of freedom were fixed for exploration.
+The canonical backtest assesses the original three models.
