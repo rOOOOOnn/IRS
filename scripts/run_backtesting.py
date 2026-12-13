@@ -51,75 +51,11 @@ def decision(p_value):
     )
 
 
-def main():
-
-    root = Path(__file__).resolve().parents[1]
-
-    # ---------------------------------------
-    # 1. Read fixed project configuration
-    # ---------------------------------------
-
-    with (root / "config/project.yaml").open() as f:
-        project_config = yaml.safe_load(f)
-
-    with (root / "config/risk.yaml").open() as f:
-        risk_config = yaml.safe_load(f)["risk"]
-
-    levels = risk_config["confidence_levels"]
-    if not levels or len(levels) != len(set(levels)) or not all(0 < level < 1 for level in levels):
-        raise ValueError("Invalid risk confidence levels")
-    if risk_config["forecast_horizon"] != "1D":
-        raise ValueError("Only the 1D risk forecast horizon is supported")
-    validate_risk_manifest(root)
-
-    # ---------------------------------------
-    # 2. Load existing model outputs
-    # ---------------------------------------
-
-    pnl, forecasts, alignment = (
-        backtest.read_inputs()
-    )
-
-    diagnostics = pd.read_csv(
-        root
-        / "outputs/risk/risk_forecast_diagnostics.csv"
-    )
-
-    # ---------------------------------------
-    # 3. Validate data alignment
-    # ---------------------------------------
-
-    aligned = backtest.prepare_data(
-        pnl,
-        forecasts,
-        alignment,
-        levels,
-    )
-
-    aligned = validate_and_scope(
-        aligned,
-        alignment,
-        diagnostics,
-        project_config
-    )
-
-    # All three models share one test sample.
-    shared = common_dates(aligned, levels)
-
-    counts = coverage(aligned, shared, levels)
-
-    if counts["Common_Valid_Dates"] < 40:
-        raise ValueError(
-            "Insufficient common valid forecast dates"
-        )
-
-    # ---------------------------------------
-    # 4. Run existing VaR backtesting
-    # ---------------------------------------
-
+def summarize_sample(shared, sample_name):
+    """Apply identical VaR and ES diagnostics to a validated sample."""
     results = backtest.summarize_models(
         shared,
-        "COMMON"
+        sample_name
     )
 
     # ---------------------------------------
@@ -187,6 +123,73 @@ def main():
     results["ES_Diagnostic_Decision_5pct"] = "UNAVAILABLE"
     results.loc[available & excludes_zero, "ES_Diagnostic_Decision_5pct"] = "ZERO_OUTSIDE_CI"
     results.loc[available & ~excludes_zero, "ES_Diagnostic_Decision_5pct"] = "ZERO_IN_CI"
+
+    return results
+
+
+def main():
+
+    root = Path(__file__).resolve().parents[1]
+
+    # ---------------------------------------
+    # 1. Read fixed project configuration
+    # ---------------------------------------
+
+    with (root / "config/project.yaml").open() as f:
+        project_config = yaml.safe_load(f)
+
+    with (root / "config/risk.yaml").open() as f:
+        risk_config = yaml.safe_load(f)["risk"]
+
+    levels = risk_config["confidence_levels"]
+    if not levels or len(levels) != len(set(levels)) or not all(0 < level < 1 for level in levels):
+        raise ValueError("Invalid risk confidence levels")
+    if risk_config["forecast_horizon"] != "1D":
+        raise ValueError("Only the 1D risk forecast horizon is supported")
+    validate_risk_manifest(root)
+
+    # ---------------------------------------
+    # 2. Load existing model outputs
+    # ---------------------------------------
+
+    pnl, forecasts, alignment = (
+        backtest.read_inputs()
+    )
+
+    diagnostics = pd.read_csv(
+        root
+        / "outputs/risk/risk_forecast_diagnostics.csv"
+    )
+
+    # ---------------------------------------
+    # 3. Validate data alignment
+    # ---------------------------------------
+
+    aligned = backtest.prepare_data(
+        pnl,
+        forecasts,
+        alignment,
+        levels,
+    )
+
+    aligned = validate_and_scope(
+        aligned,
+        alignment,
+        diagnostics,
+        project_config
+    )
+
+    # All three models share one test sample.
+    shared = common_dates(aligned, levels)
+
+    counts = coverage(aligned, shared, levels)
+
+    if counts["Common_Valid_Dates"] < 40:
+        raise ValueError(
+            "Insufficient common valid forecast dates"
+        )
+
+    results = summarize_sample(shared, "COMMON")
 
     # ---------------------------------------
     # 7. Save outputs

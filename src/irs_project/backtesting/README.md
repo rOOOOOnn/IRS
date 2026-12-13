@@ -76,3 +76,19 @@ The findings reflect one USD IRS position and the observed market period. Sparse
 Results: [VaR comparison](../../../outputs/backtesting/model_comparison.csv) · [Full backtest statistics](../../../outputs/backtesting/backtest_results.csv) · [Exclusion summary](../../../outputs/backtesting/excluded_date_summary.csv)
 
 Reproduce from the repository root with `uv run python scripts/run_backtesting.py`.
+
+
+## Student-t comparison
+
+Run `uv run python scripts/run_student_t_backtesting.py` to reproduce the
+[paired report](../../../outputs/backtesting/student_t_backtest.md) and
+[full statistics](../../../outputs/backtesting/student_t_backtest_results.csv).
+Both model pairs use exactly the canonical 830 dates.
+
+EWMA_T has exception rates closer to target and lower VaR pinball scores at
+both levels. Its mean ES calibration moments also move closer to zero, with
+both variants' pivotal intervals containing zero at both levels.
+PCA_MC_T improves the 95% VaR pinball score but still fails joint coverage.
+At 99% it has the same exceptions and a higher pinball score. Its mean ES
+calibration moment is farther from zero at both levels, and its 99% pivotal
+interval excludes zero. These comparisons are specific to this sample.

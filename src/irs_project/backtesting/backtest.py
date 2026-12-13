@@ -37,7 +37,7 @@ def read_inputs():
 
     return pnl, risk, alignment
 
-def prepare_data(pnl, risk, alignment, confidence_levels):
+def prepare_data(pnl, risk, alignment, confidence_levels, *, models=MODELS):
     """Align forecasts to next-observation realized loss."""
 
     required_pnl = {
@@ -140,7 +140,7 @@ def prepare_data(pnl, risk, alignment, confidence_levels):
     # A usable forecast must satisfy all checks.
     df["Valid"] = (
         finite
-        & df["Model"].isin(MODELS)
+        & df["Model"].isin(models)
         & df["Confidence_Level"].isin(confidence_levels)
         & df["Forecast_Horizon"].eq("1D")
         & df["VaR"].ge(0)
